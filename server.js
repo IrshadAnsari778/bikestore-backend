@@ -3,6 +3,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const multer = require('multer');
+const cloudinary = require('cloudinary').v2;
+const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const path = require('path');
 const Product = require('./models/Product'); // Ensure this file exists in /models
 
@@ -12,19 +14,25 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-// Serve images from the 'uploads' folder so the frontend can display them
-app.use('/uploads', express.static('uploads'));
+
 
 // --- MULTER CONFIGURATION (FILE UPLOADS) ---
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/'); // Files will be saved in 'backend/uploads'
-  },
-  filename: (req, file, cb) => {
-    // Generate unique filename: timestamp-originalName.jpg
-    cb(null, Date.now() + '-' + file.originalname);
-  }
+// 1. Tell Cloudinary who you are using your .env secrets
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET
 });
+
+// 2. Tell Multer to send files to Cloudinary instead of a local folder
+const storage = new CloudinaryStorage({
+  cloudinary: cloudinary,
+  params: {
+    folder: 'bikestore-products', // It will create this folder in your Cloudinary account
+    allowedFormats: ['jpeg', 'png', 'jpg', 'webp'],
+  },
+});
+
 const upload = multer({ storage: storage });
 
 // --- DATABASE CONNECTION ---
@@ -50,8 +58,8 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
     const { name, price, category, compatibility, description } = req.body;
     
     // Construct the full URL for the uploaded image
-    // e.g., http://localhost:5000/uploads/170988-image.jpg
-    const imageUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+    // e.g., https://bikestore-api-tzvs.onrender.com/uploads/170988-image.jpg
+    const imageUrl = req.file.path; // Cloudinary automatically puts the live secure URL right here!
 
     const newProduct = new Product({
       name,
@@ -81,7 +89,7 @@ app.put('/api/products/:id', upload.single('image'), async (req, res) => {
 
     // If a new file was uploaded, update the image URL
     if (req.file) {
-      updateData.image = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+      updateData.image = req.file.path;
     }
 
     // Update the product in the database
