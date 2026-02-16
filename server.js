@@ -7,6 +7,9 @@ const cloudinary = require('cloudinary').v2;
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const path = require('path');
 const Product = require('./models/Product'); // Ensure this file exists in /models
+const orderRoutes = require('./routes/orderRoutes');
+const cron = require('node-cron');
+const Order = require('./models/Order'); // We need this so the robot can access the DB
 
 const app = express();
 
@@ -130,6 +133,31 @@ app.get('/api/products/:id', async (req, res) => {
     res.json(product);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.use('/api/orders', orderRoutes);
+
+// --- AUTOMATIC DATABASE CLEANUP (CRON JOB) ---
+// This runs automatically every hour ('0 * * * *')
+cron.schedule('0 * * * *', async () => {
+  try {
+    console.log("🤖 Running hourly check for abandoned orders...");
+    
+    // Calculate the exact time it was 24 hours ago
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    // Find and delete orders that are STILL 'Processing' AND older than 24 hours
+    const result = await Order.deleteMany({
+      status: 'Processing',
+      createdAt: { $lt: twentyFourHoursAgo }
+    });
+
+    if (result.deletedCount > 0) {
+      console.log(`🧹 Cleaned up ${result.deletedCount} abandoned orders from the database.`);
+    }
+  } catch (error) {
+    console.error("❌ Error running cleanup job:", error);
   }
 });
 
